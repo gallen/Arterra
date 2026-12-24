@@ -167,8 +167,8 @@ namespace Arterra.Data.Entity.Behavior {
             hasBindings = true;
 
             self.eventCtrl.AddEventHandler(GameEvent.Entity_Death, OnDeath);
-            InputPoller.AddBinding(new ActionBind("Move Vertical", v => SetInput(1, v)), MoveVerticalName, "4.0::Movement");
-            InputPoller.AddBinding(new ActionBind("Move Horizontal", v => SetInput(0, v)), MoveHorizontalName, "4.0::Movement");
+            InputPoller.AddBinding(new ActionBind("Move Vertical", v => SetInput(1, v)) { controlOwner = self }, MoveVerticalName, "4.0::Movement");
+            InputPoller.AddBinding(new ActionBind("Move Horizontal", v => SetInput(0, v)) { controlOwner = self }, MoveHorizontalName, "4.0::Movement");
             InputPoller.AddBinding(new ActionBind("Ascend", _ => SetInput(2, 1)), AscendName, "4.0::Movement");
             InputPoller.AddBinding(new ActionBind("Descend", _ => SetInput(2, -1)), DescendName, "4.0::Movement");
             InputPoller.AddBinding(new ActionBind("Sprint", _ => sprinting = true, policy: ActionBind.Policy.Down), SprintStartName, "4.0::Movement");
@@ -224,7 +224,10 @@ namespace Arterra.Data.Entity.Behavior {
             }
 
             if (self.context != BehaviorEntity.UpdateContext.Simulation) return;
-            InputPoller.InvokeStackTop(UpdateLayer);
+            string layer = UpdateLayer;
+            var release = PoseBridge.PressMove(self, layer);
+            try { InputPoller.InvokeStackTop(layer); }
+            finally { release?.Invoke(0); }
         }
 
         private void OnDeath(object source, object target, object context) => self.RemoveBehavior(Id);
@@ -273,7 +276,7 @@ namespace Arterra.Data.Entity.Behavior {
             RefTuple<float3> cxt = new RefTuple<float3>(delta);
             self.eventCtrl.RaiseEvent(moveEvent, self.info.rtEntityId, null, cxt);
             delta = cxt;
-            
+
             self.velocity += delta;
         }
 
@@ -313,7 +316,7 @@ namespace Arterra.Data.Entity.Behavior {
             public void BindInput() {
                 InputPoller.AddBinding(new ActionBind("Jump", _ =>
                     owner.self.eventCtrl.RaiseEvent(GameEvent.Apply_Jump, owner.self.info.rtEntityId, null),
-                    policy: ActionBind.Policy.Down), PlayerJumpName, "4.0::Movement");
+                    policy: ActionBind.Policy.Down) { controlOwner = owner.self }, PlayerJumpName, "4.0::Movement");
             }
 
             public void UnbindInput() => InputPoller.RemoveBinding(PlayerJumpName, "4.0::Movement");

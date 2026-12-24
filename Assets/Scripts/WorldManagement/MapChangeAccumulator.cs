@@ -108,6 +108,7 @@ namespace Arterra.Core.Storage {
 
             public PendingChangeFlusher(int3 CCoord) => this.CCoord = CCoord;
 
+            internal bool HasPendingMapChanges => !pendingChanges.IsEmpty;
             public void Register(uint MCoord, MapData data) => pendingChanges.Enqueue((MCoord, data));
 
             public void RegisterMetadata(uint index, object value) {

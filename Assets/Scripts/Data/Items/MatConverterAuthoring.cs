@@ -71,7 +71,7 @@ namespace Arterra.Data.Item
                     "ConvertMaterial",
                     _ => RequestModifyTerrain(cxt),
                     ActionBind.Exclusion.None
-                ), "ITEM::MatConverter:CNV", "5.0::GamePlay");
+                ) { canHandle = () => CanModifyTerrain(cxt) }, "ITEM::MatConverter:CNV", "5.0::GamePlay");
             
         }
 
@@ -113,16 +113,19 @@ namespace Arterra.Data.Item
 
         private MatConverterAuthoring settings => ItemInfo.Retrieve(Index) as MatConverterAuthoring;
 
-        private void RequestModifyTerrain(ItemContext cxt) {
-            if (!cxt.TryGetHolder(out BehaviorEntity.Animal player) || !player.Is(out PlayerInteractionBehavior interact)) return;
-            if (!interact.RayTestSolid(out float3 hitPt)) return;
-            if (EntityManager.ESTree.FindClosestAlongRay(player.head, hitPt, player.info.rtEntityId, out _, out _)) return;
-            if (settings.MaterialName == null) return;
+        private bool CanModifyTerrain(ItemContext cxt) {
+            if (!cxt.TryGetHolder(out BehaviorEntity.Animal player) || !player.Is(out PlayerInteractionBehavior interact)) return false;
+            if (!interact.RayTestSolid(out float3 hitPt)) return false;
+            if (EntityManager.ESTree.FindClosestAlongRay(player.head, hitPt, player.info.rtEntityId, out _, out _)) return false;
+            if (settings.MaterialName == null) return false;
             bool CanConvert(int3 GCoord) {
                 MapData map = CPUMapManager.SampleMap(GCoord);
                 return map.material == MatInfo.RetrieveIndex(settings.MaterialName) || IMaterialConverting.CanConvert(map, GCoord, settings.ConverterTag, out ConvertibleToolTag _);
             }
-            if (!Terraforming.FindTerraformable(hitPt, settings.TerraformRadius, CanConvert, out _)) return;
+            return Terraforming.FindTerraformable(hitPt, settings.TerraformRadius, CanConvert, out _);
+        }
+
+        private void RequestModifyTerrain(ItemContext cxt) {
             InputPoller.SuspendKeybindPropogation("ConvertMaterial", ActionBind.Exclusion.ExcludeLayer);
             cxt.RaiseEvent(GameEvent.Apply_ConvertMaterial);
         }

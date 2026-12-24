@@ -101,6 +101,9 @@ namespace Arterra.Engine.Rendering {
             lastCaptureTime = float.NegativeInfinity;
         }
 
+        // Cover both the frame on screen and the pending request during transitions.
+        internal static float SightStrength => IsActive() ? Mathf.Max(currentStrength, requestedStrength) : 0f;
+
         public static bool IsActive() {
             return initialized && material != null && active;
         }

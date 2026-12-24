@@ -69,7 +69,13 @@ namespace Arterra.Data.Item{
             InputPoller.AddBinding(new ActionBind(
                 "BowDraw", _ => cxt.RaiseEvent(GameEvent.Apply_ReleaseBow),
                 ActionBind.Exclusion.ExcludeLayer,
-                ActionBind.Policy.Up),
+                ActionBind.Policy.Up) {
+                    cancelHold = () => {
+                        drawTime = 0;
+                        if (cxt.TryGetHolder(out IEventControlled holder))
+                            holder.RaiseEvent(GameEvent.Item_ReleaseBow, this);
+                    }
+                },
                 "ITEM:Bow:RLS", "5.0::GamePlay"
             );
             

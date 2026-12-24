@@ -145,6 +145,7 @@ public static class SystemProtocol{
     }
 
     private static async Task ShutdownAll() {
+        PoseBridge.Revoke();
         var shutdownTimer = System.Diagnostics.Stopwatch.StartNew();
         // Startup marks state as Active before all systems are guaranteed initialized.
         // Shutdown must therefore tolerate partially initialized systems.

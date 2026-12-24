@@ -6,6 +6,7 @@ using Arterra.Utils;
 using Arterra.Configuration;
 using Arterra.Configuration.Gameplay;
 using Arterra.Core;
+using Arterra.Core.Network;
 using Arterra.GamePlay.Interaction;
 
 /*
@@ -208,12 +209,15 @@ namespace Arterra.GamePlay.Interaction {
         private static HashSet<string> GlobalBindExclusion;
         private static HashSet<string> LayerBindExclusion;
 
+        internal static bool GameplayBlocked => blockingFences != 0;
+        private static int blockingFences;
         private static bool CursorLock = false;
         private static bool IsAnswering = false;
         private const int MaxActionBinds = 1000;
         private const float TriggerResetTime = 0.25f;
 
         public static void Initialize() {
+            blockingFences = 0;
             Binder = new KeyBinder();
             SStack = new ActionStack();
             KeyBindChanges = new Queue<Action>();
@@ -242,7 +246,51 @@ namespace Arterra.GamePlay.Interaction {
             }
         }
 
-        private static void AnswerKeyBinds() {
+        // Semantic input is scoped to one poll. Never simulate a key shared by unrelated actions.
+        internal static ActionBind Dispatch(object owner, string binding, float axis, bool repeat, ActionBind expected = default) =>
+            AnswerKeyBinds(binding, owner, axis, repeat, expected: expected);
+
+        internal static ActionBind CurrentPlace(object owner) =>
+            AnswerKeyBinds("Place", owner, repeat: true, lookup: true);
+
+        // Resolve the Up paired with the actual override, not the requested Place name.
+        internal static ActionBind PlaceRelease(object owner, string binding) =>
+            AnswerKeyBinds(binding, owner, release: true);
+
+        private static bool Matches(string input, object owner, string layer, ActionBind action, uint index,
+            KeyBind map, bool repeat, bool release) {
+            if (release != (action.policy == ActionBind.Policy.Up)) return false;
+            if (action.policy == ActionBind.Policy.Down && (repeat || map.AdditionalTriggerCount != 0)) return false;
+            if (map.Bindings.Count != 1) return false;
+            var key = map.Bindings[0];
+            if (GlobalKeyExclusion.Contains(key.Key) || LayerKeyExclusion.Contains(key.Key)) return false;
+            if (input is "Move Vertical" or "Move Horizontal")
+                return action.controlOwner == owner && action.Binding == input && key.PollType == KeyBind.BindPoll.Axis;
+            if (key.PollType != KeyBind.BindPoll.Hold) return false;
+            if (input == "Jump") return action.controlOwner == owner && action.Binding == input;
+            if (input.StartsWith("Hotbar", StringComparison.Ordinal))
+                return layer == "2.0::Subscene" && action.Binding == input;
+            if (layer != "5.0::GamePlay") return false;
+            if (action.Binding == input) return true;
+
+            // Items can intercept a button under a different binding. Never fan out to
+            // the other bare-hand action (Attack and Remove share Mouse0).
+            if (release || !TaskBindingDict.TryGetByValue(index, out var task)
+                || !task.StartsWith("5.0::GamePlay::ITEM:", StringComparison.Ordinal)) return false;
+            bool itemOverride = input switch {
+                "Attack" => task == "5.0::GamePlay::ITEM::WeaponTool:RM",
+                "Remove" => action.Binding == "ReleaseLine",
+                "Place" => action.Binding is "Place Entity" or "ConvertMaterial" or "Consume" or "BowDraw" or "ReelLine",
+                _ => false
+            };
+            if (!itemOverride) return false;
+            var source = Binder.Retrieve(input).Bindings;
+            return source.Count == 1 && source[0].PollType == KeyBind.BindPoll.Hold && source[0].Key == key.Key;
+        }
+
+        private static ActionBind AnswerKeyBinds(string input = null, object owner = null, float value = 0,
+            bool repeat = false, bool release = false, bool lookup = false, ActionBind expected = default) {
+            ActionBind dispatched = default;
             //Explicit lexicographic-name ordering
             GlobalKeyExclusion.Clear(); GlobalBindExclusion.Clear();
             LayerKeyExclusion.Clear(); LayerBindExclusion.Clear();
@@ -252,11 +300,12 @@ namespace Arterra.GamePlay.Interaction {
                 LayerKeyExclusion.Clear();
                 LayerBindExclusion.Clear();
                 do {
+                    uint index = current;
                     ActionBind BoundAction = KeyBinds.Value(current);
                     current = KeyBinds.Next(current);
 
                     if (BoundAction.Binding == null) { //Context Fence/Barrier
-                        if (BoundAction.exclusion == ActionBind.Exclusion.ExcludeAll) return;
+                        if (BoundAction.exclusion == ActionBind.Exclusion.ExcludeAll) return dispatched;
                         if (BoundAction.exclusion == ActionBind.Exclusion.ExcludeLayer) break;
                         continue; //otherwise just a marker
                     }
@@ -266,8 +315,16 @@ namespace Arterra.GamePlay.Interaction {
                         continue;
 
                     KeyBind KeyBind = Binder.Retrieve(BoundAction.Binding);
-                    if (KeyBind.IsTriggered(IsKeyBlocked, BoundAction.policy, out float axis, BoundAction.requireUnblockedKeys)) {
-                        if (BoundAction.policy == ActionBind.Policy.Down) {
+                    float axis = value;
+                    if (input != null ? Matches(input, owner, head.Name, BoundAction, index, KeyBind, repeat, release)
+                        : KeyBind.IsTriggered(IsKeyBlocked, BoundAction.policy, out axis, BoundAction.requireUnblockedKeys)) {
+                        // Resolve conditional overrides before committing any effect or falling through.
+                        if (BoundAction.canHandle != null && !BoundAction.canHandle()) continue;
+                        if (expected.action != null && (expected.Binding != BoundAction.Binding ||
+                            !ReferenceEquals(expected.action, BoundAction.action))) return default;
+                        if (release || lookup) return BoundAction;
+                        if (input != null) dispatched = BoundAction;
+                        else if (BoundAction.policy == ActionBind.Policy.Down) {
                             if (LastTrigger.TryGetValue(BoundAction.Binding, out var t)) {
                                 if (Time.time - t.trigTime > TriggerResetTime) t.trigCount = 0;
                                 //Avoid inc if binding multiple times on same frame
@@ -278,6 +335,11 @@ namespace Arterra.GamePlay.Interaction {
                             if (t.trigCount < KeyBind.AdditionalTriggerCount) continue;
                         }
 
+                        if (input == null && BoundAction.controlOwner != null && KeyBind.Bindings.Count == 1) {
+                            var key = KeyBind.Bindings[0];
+                            if (key.PollType == KeyBind.BindPoll.Axis && !IsKeyBlocked(key.Key))
+                                PoseBridge.Polled(BoundAction.controlOwner, BoundAction.Binding, key.Key, axis);
+                        }
                         BoundAction.action.Invoke(axis);
                         if (BoundAction.exclusion == ActionBind.Exclusion.ExcludeLayer)
                             KeyBind.ConsumeKeys(LayerKeyExclusion);
@@ -290,11 +352,13 @@ namespace Arterra.GamePlay.Interaction {
 
                     }
                 } while (current != head.Value);
-            } 
+            }
+            return dispatched;
         }
         private static void Update(MonoBehaviour mono) {
             IsAnswering = true;
             AnswerKeyBinds();
+            PoseBridge.DispatchInput();
             IsAnswering = false;
             //Fulfill all keybind change requests
             while (KeyBindChanges.Count > 0)
@@ -392,10 +456,15 @@ namespace Arterra.GamePlay.Interaction {
             if (LayerHeads.Retrieve(layer) == bindIndex) {
                 LayerHeads.TryRemove(layer);
             }
+            if (BlocksGameplay(KeyBinds.Value(bindIndex))) blockingFences--;
             KeyBinds.Remove(bindIndex);
         }
 
+        private static bool BlocksGameplay(ActionBind bind) =>
+            bind.Binding == null && bind.exclusion == ActionBind.Exclusion.ExcludeAll;
+
         private static uint AddKeyBind(ActionBind keyBind, string layer) {
+            if (BlocksGameplay(keyBind)) blockingFences++;
             if (!LayerHeads.Contains(layer)) {
                 LayerHeads.Add(layer, KeyBinds.Enqueue(keyBind));
                 LayerHeads.Reg.value.Sort((a, b) => a.Name.CompareTo(b.Name));
@@ -473,8 +542,14 @@ namespace Arterra.GamePlay.Interaction {
         public Exclusion exclusion;
         public Policy policy;
         public bool requireUnblockedKeys;
+        internal object controlOwner;
+        internal Action cancelHold;
+        internal Func<bool> canHandle;
         public ActionBind(string Binding, Action<float> action, Exclusion exclusion = Exclusion.None, Policy policy = Policy.Default,
             bool requireUnblockedKeys = false) {
+            controlOwner = null;
+            cancelHold = null;
+            canHandle = null;
             this.Binding = Binding;
             this.action = action;
             this.exclusion = exclusion;

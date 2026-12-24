@@ -88,6 +88,7 @@ namespace Arterra.Data.Entity.Behavior {
 
         private ICameraPerspective[] perspectives;
         private int activePersp;
+        [JsonIgnore] internal bool IsFirstPerson => perspectives?[activePersp] is FirstPersonCamera;
         [JsonProperty] private NetworkVariable<Quaternion> netCameraLocalRotation = new(
             "CameraLocalRotation", NetworkPermission.Owner, initialValue: Quaternion.identity, waitForDelivery: false);
         private float previousBodyYaw;
@@ -253,8 +254,8 @@ namespace Arterra.Data.Entity.Behavior {
             hasBindings = true;
 
             self.eventCtrl.AddEventHandler(GameEvent.Entity_Death, OnDeath);
-            InputPoller.AddBinding(new ActionBind("Look Horizontal", LookX), LookHorizontalName, "4.5::Movement");
-            InputPoller.AddBinding(new ActionBind("Look Vertical", LookY), LookVerticalName, "4.5::Movement");
+            InputPoller.AddBinding(new ActionBind("Look Horizontal", LookX) { controlOwner = self }, LookHorizontalName, "4.5::Movement");
+            InputPoller.AddBinding(new ActionBind("Look Vertical", LookY) { controlOwner = self }, LookVerticalName, "4.5::Movement");
             InputPoller.AddBinding(new ActionBind("Toggle Perspective", TogglePerspective,
                 policy: ActionBind.Policy.Down), TPerspectiveName, "2.5::Subscene");
         }
@@ -314,7 +315,18 @@ namespace Arterra.Data.Entity.Behavior {
                 PlayerCrosshair.EnableCrosshair();
             }
 
+            private void ResetSmoothing() {
+                smoothCharacterRot = camera.baseCollider.Collider.transform.rotation;
+                smoothCameraRot = camera.cameraLocalRotation;
+            }
+
             public void Update() {
+                bool steering = PoseBridge.TryLook(camera.self, camera.Sensitivity, out var axes);
+                if (steering) {
+                    ResetSmoothing();
+                    camera.LookX(axes.x);
+                    camera.LookY(axes.y);
+                }
                 if (!camera.moved) return;
                 camera.moved = false;
 
@@ -335,6 +347,8 @@ namespace Arterra.Data.Entity.Behavior {
                     camera.baseCollider.Collider.transform.rotation = smoothCharacterRot;
                     camera.cameraLocalRotation = smoothCameraRot;
                 }
+                // Don't let a queued smoothing goal survive cancellation or takeover.
+                if (steering) ResetSmoothing();
             }
         }
 

@@ -100,8 +100,9 @@ namespace Arterra.Data.Item
                 InputPoller.AddBinding(new ActionBind(
                     "BowDraw", _ => cxt.RaiseEvent(GameEvent.Apply_CastRod),
                     ActionBind.Exclusion.ExcludeLayer,
-                    ActionBind.Policy.Up), "ITEM:FishingRod:FIRE", "5.0::GamePlay");
-                InputPoller.AddBinding(new ActionBind("ReelLine", _ => RequestLineChange(cxt, GameEvent.Apply_ReelRod, "ReelLine")), "ITEM:FishingRod:REEL", "5.0::GamePlay");
+                    ActionBind.Policy.Up) { cancelHold = () => drawTime = 0 }, "ITEM:FishingRod:FIRE", "5.0::GamePlay");
+                InputPoller.AddBinding(new ActionBind("ReelLine", _ => RequestLineChange(cxt, GameEvent.Apply_ReelRod, "ReelLine"))
+                    { canHandle = () => line != null && line.Active }, "ITEM:FishingRod:REEL", "5.0::GamePlay");
                 InputPoller.AddBinding(new ActionBind("ReleaseLine", _ => RequestLineChange(cxt, GameEvent.Apply_ReleaseRod, "ReleaseLine")), "ITEM:FishingRod:RLS", "5.0::GamePlay");
             
         }

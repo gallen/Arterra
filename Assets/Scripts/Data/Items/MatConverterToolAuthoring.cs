@@ -39,7 +39,8 @@ namespace Arterra.Data.Item
             if (cxt.TryGetHolder(out IEventControlled effect) && settings.Model.Enabled) 
                 effect.RaiseEvent(GameEvent.Item_HoldTool, this, ref settings.Model.Value);
             
-                InputPoller.AddBinding(new ActionBind("ConvertMaterial", _ => RequestModifyTerrain(cxt)),
+                InputPoller.AddBinding(new ActionBind("ConvertMaterial", _ => RequestModifyTerrain(cxt))
+                    { canHandle = () => CanModifyTerrain(cxt) },
                     "ITEM::MCTool:CNV", "5.0::GamePlay");
                 InputPoller.AddBinding(new ActionBind("Remove", _ => RequestRemoveTerrain(cxt)),
                     "ITEM::MCTool:RM", "5.0::GamePlay");
@@ -59,15 +60,18 @@ namespace Arterra.Data.Item
             
         }
 
-        private void RequestModifyTerrain(ItemContext cxt) {
-            if (!cxt.TryGetHolder(out BehaviorEntity.Animal player) || !player.Is(out PlayerInteractionBehavior interact)) return;
-            if (!interact.RayTestSolid(out float3 hitPt)) return;
-            if (EntityManager.ESTree.FindClosestAlongRay(player.head, hitPt, player.info.rtEntityId, out _, out _)) return;
+        private bool CanModifyTerrain(ItemContext cxt) {
+            if (!cxt.TryGetHolder(out BehaviorEntity.Animal player) || !player.Is(out PlayerInteractionBehavior interact)) return false;
+            if (!interact.RayTestSolid(out float3 hitPt)) return false;
+            if (EntityManager.ESTree.FindClosestAlongRay(player.head, hitPt, player.info.rtEntityId, out _, out _)) return false;
             bool CanConvert(int3 GCoord) {
                 MapData map = CPUMapManager.SampleMap(GCoord);
                 return IMaterialConverting.CanConvert(map, GCoord, settings.ConverterTag, out ConverterToolTag _);
             }
-            if (!Terraforming.FindTerraformable(hitPt, settings.TerraformRadius, CanConvert, out _)) return;
+            return Terraforming.FindTerraformable(hitPt, settings.TerraformRadius, CanConvert, out _);
+        }
+
+        private void RequestModifyTerrain(ItemContext cxt) {
             InputPoller.SuspendKeybindPropogation("ConvertMaterial", ActionBind.Exclusion.ExcludeLayer);
             cxt.RaiseEvent(GameEvent.Apply_ConvertToolMaterial);
         }

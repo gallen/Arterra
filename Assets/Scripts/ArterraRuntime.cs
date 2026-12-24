@@ -95,8 +95,16 @@ public class ArterraRuntime : MonoBehaviour {
     private void OnDrawGizmos() => OctreeTerrain.OnDrawGizmos();
 #endif
 
+    private void OnGUI() {
+        if (Network.PoseBridge.Granted)
+            GUI.Box(new Rect(12, 12, 410, 30), Network.PoseBridge.ControlEnabled
+                ? "MCP CONTROL ON  •  physical input stops  •  F9 revoke"
+                : $"MCP read only  •  {Network.PoseBridge.ControlKey} enable control  •  F9 revoke");
+    }
+
     private void Update() {
         if (instance != this || !SystemProtocol.ShutdownTask.IsCompleted) return;
+        Network.PoseBridge.Tick();
         ProcessUpdateTasks(MainLoopUpdateTasks);
         ProcessCoroutines(MainCoroutines);
         MapGenerationPipeline.RunAll();
@@ -105,6 +113,7 @@ public class ArterraRuntime : MonoBehaviour {
     private void LateUpdate() {
         if (instance != this || !SystemProtocol.ShutdownTask.IsCompleted) return;
         ProcessUpdateTasks(MainLateUpdateTasks);
+        Network.PoseBridge.Publish();
         SubmitGraphics();
     }
 

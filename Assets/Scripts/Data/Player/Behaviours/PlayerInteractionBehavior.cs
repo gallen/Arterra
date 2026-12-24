@@ -257,6 +257,9 @@ namespace Arterra.Data.Entity.Behavior {
             );
         }
 
+        // Scoped to one synchronous input dispatch. Structure, bucket and other edits do not report here.
+        internal Action<int, IItem> OnPlacementDepleted;
+
         private void PlaceTerrain(object source, object target, object context) {
             if (!PlayerHandler.active || !self.Is(out PlayerInventoriesBehavior inventories)) return;
             if (context is not int slot || (uint)slot >= inventories.Primary.Capacity) return;
@@ -288,7 +291,7 @@ namespace Arterra.Data.Entity.Behavior {
             Terraforming.Terraform(hitPt, TerraformRadius, self,
                 (_, strength, current) => ProposeAddSolid(item, current,
                     strength * settings.DefaultTerraform.value.TerraformSpeed, remaining),
-                edit => CommitPlacement(edit, inventories, itemIndex, solid: true),
+                edit => CommitPlacement(edit, inventories, itemIndex, solid: true, onDepleted: OnPlacementDepleted),
                 edit => ReservePlacement(edit, solid: true, ref remaining));
         }
 
@@ -398,16 +401,27 @@ namespace Arterra.Data.Entity.Behavior {
             return true;
         }
 
-        internal bool CommitPlacement(in MaterialEdit edit, PlayerInventoriesBehavior inventories, int itemIndex, bool solid) {
+        internal bool CommitPlacement(in MaterialEdit edit, PlayerInventoriesBehavior inventories, int itemIndex, bool solid,
+            Action<int, IItem> onDepleted = null) {
             int cost = PlacementCost(edit, solid);
             if (cost <= 0 || cost > PlacementBudget(inventories, itemIndex) || !edit.TryWrite()) return false;
-            while (cost > 0) {
-                int spent = inventories.RemoveStackable(cost, itemIndex);
-                if (spent == 0) break;
-                cost -= spent;
-            }
+            SpendPlacement(inventories, itemIndex, cost, onDepleted);
             edit.NotifyCommitted(self);
             return true;
+        }
+
+        internal static void SpendPlacement(PlayerInventoriesBehavior inventories, int itemIndex, int cost,
+            Action<int, IItem> onDepleted) {
+            while (cost > 0) {
+                int slot = inventories.SelectedIndex;
+                var stack = onDepleted == null ? null : inventories.Selected;
+                int before = stack?.AmountRaw ?? 0;
+                int spent = inventories.RemoveStackable(cost, itemIndex);
+                if (spent <= 0) break;
+                if (stack != null && spent == before && stack.Index == itemIndex && stack.AmountRaw == 0)
+                    onDepleted(slot, stack);
+                cost -= spent;
+            }
         }
 
         internal bool CommitRemoval(in MaterialEdit edit, bool solid, bool obtainMat) {

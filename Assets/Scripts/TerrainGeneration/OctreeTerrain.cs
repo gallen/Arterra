@@ -163,6 +163,17 @@ namespace Arterra.Engine.Terrain{
             private int MinChunkRadius;
             private int Balance;
             private int RootDim => Balance == 1 ? 3 : 2;
+
+            // A completed leaf can still overlap its old parent while sibling meshes rebuild.
+            internal bool IsSoleLeaf(TerrainChunk chunk) {
+                var node = nodes[chunk.index];
+                if (!node.IsLeaf || !node.IsComplete || node.Chunk == 0 || node.size != chunk.size
+                    || math.any(node.origin != chunk.origin) || chunks.nodes[node.Chunk].Value != chunk) return false;
+                for (uint parent = node.parent; parent != 0; parent = nodes[parent].parent)
+                    if (nodes[parent].HasChunk) return false;
+                return true;
+            }
+
             /// <summary> Creates an octree with the specified settings--depth, balance factor, and chunk radius. </summary>
             /// <param name="depth">The maximum depth of the octree</param>
             /// <param name="balanceF">The balance factor of the octree. See <see cref="Quality.Terrain.Balance"/> for more info.</param>

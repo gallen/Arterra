@@ -364,6 +364,15 @@ namespace Arterra.Engine.Terrain{
 
             void IChunkConsumer.ReflectChunk() => ReflectChunk();
 
+            internal bool MatchesLiveMap(int3 coordinate, CPUMapManager.ChunkMapInfo map) =>
+                Active && IsRealChunk && size == mapChunkSize && math.all(CCoord == coordinate)
+                && math.all(origin == coordinate * mapChunkSize) && meshObject && meshObject.activeInHierarchy
+                && subscription.Active && ReferenceEquals(subscription.Chunk.Generation, map.Generation)
+                && status.ReadSaveState == Status.State.Finished && status.PublishMap == Status.State.Finished
+                && status.ShrinkMap == Status.State.Finished && status.SetMap == Status.State.Finished
+                && status.UpdateMesh == Status.State.Finished && octree.IsSoleLeaf(this)
+                && neighborDepth == octree.GetNeighborDepths(index);
+
             public override void ReleaseChunk() {
                 subscription?.Release();
                 base.ReleaseChunk();

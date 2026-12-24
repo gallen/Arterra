@@ -34,6 +34,11 @@ namespace Arterra.Core.Network {
         private static NetworkSettings settings => Config.CURRENT.System.Network.value;
         private static bool MultiplayerEnabled => Config.CURRENT.GamePlay.Gamemodes.value.EnableMultiplayer;
 
+        internal static bool IsOffline => initialized && Config.CURRENT != null && !MultiplayerEnabled
+            && World.WORLD_SELECTION?.First?.Value?.Type == World.GalaxyType.Local
+            && !joiningClient && connecting == null && hosting == null && hostedWorldId == null
+            && lifecycle.CurrentCount == 1 && SessionId == null && !TransportManager.Instance.IsStarted;
+
         public static Guid? SessionId { get; private set; }
         private static GameServiceClient service;
         internal static GameServiceClient Service {
@@ -116,6 +121,7 @@ namespace Arterra.Core.Network {
         }
 
         internal static async Task StopLocalAsync() {
+            PoseBridge.Revoke();
             connecting?.Cancel();
             TransportManager.Instance.Stopped -= OnClientTransportStopped;
             if (initialized)
@@ -139,6 +145,7 @@ namespace Arterra.Core.Network {
 
         /// <summary>Advertise the selected world's metadata once; repeated calls are safe.</summary>
         public static async Task EnableMultiplayer() {
+            PoseBridge.Revoke();
             await lifecycle.WaitAsync();
             try {
                 if (hosting != null && TransportManager.Instance.IsRunning) return;
@@ -272,6 +279,7 @@ namespace Arterra.Core.Network {
         /// Connect to a session, leaving any previous client session. Replicated state is fetched separately.
         /// </summary>
         public static async Task ConnectSessionAsync(string sessionId, CancellationToken token = default) {
+            PoseBridge.Revoke();
             Guid id = Guid.Parse(sessionId);
             await lifecycle.WaitAsync(token);
             try {

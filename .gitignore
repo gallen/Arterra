@@ -124,4 +124,7 @@ ArterraAudioFMOD/*.lock
 ArterraAudioFMOD/Autosave/
 ArterraAudioFMOD/Backup/
 tools/
+!/tools/
+/tools/*
+!/tools/arterra-mcp/
 fmod_editor.log
